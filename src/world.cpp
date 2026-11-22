@@ -862,8 +862,9 @@ namespace Promzona
                      car.kind == 11 ||
                      ((job.kind == JobKind::vehicle || job.kind == JobKind::broadcast) && int(i) == job.actor))
                 step_vehicle(car, {0, 0, true, false}, dt, 1 - wetness * .2);
-            else if (local && car.fireTime > 0)
-                // The driver of a burning car leaves the rules of the road behind.
+            else if (car.fireTime > 0)
+                // Keep following the panic motion outside the contact radius as well: the
+                // old traffic route no longer describes where the car is.
                 step_vehicle(car, panic_drive(car, time, dt), dt, 1 - wetness * .2);
             else if (!local)
             {
@@ -1186,7 +1187,7 @@ namespace Promzona
                 continue;
             Sweep s{nearby, c.body.halfH + 2 + pace * 2, {}, {}};
             const bool routed = c.route && c.line < 0 && c.routePhase <= 1 && !c.responding && !c.driverless &&
-                                !c.personal && !c.summoned && int(c.id) != controlledCar;
+                                !c.personal && !c.summoned && c.fireTime <= 0 && int(c.id) != controlledCar;
             const Vec2 here = routed ? c.route->sample(c.routeDistance).first : Vec2{};
             for (size_t k = 0; k < s.at.size(); ++k)
             {

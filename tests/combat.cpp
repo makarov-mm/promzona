@@ -227,7 +227,7 @@ int main()
             w.cars[0].kind = 11;
             w.cars[0].turretPitch = 0;
             sight = w.gun_sight(pi);
-            check(sight && std::abs(sight->z + weapon(WeaponId::bazooka)->range) < 1e-3,
+            check(sight && std::abs(sight->z + w.cars[0].body.halfH + .3 + weapon(WeaponId::bazooka)->range) < 1e-3,
                   "the tank's sight is at the range of its shell");
             w.cars[0].destroyed = true;
             check(!w.gun_sight(0), "a wreck has no gun sight");
@@ -268,6 +268,39 @@ int main()
             w.controlledCar = -1;
             w.health = 0;
             check(!w.hand_sight(0, 0), "the dead have no sight");
+        }
+        for (bool tank : {false, true})
+        {
+            w = empty();
+            double launch = .8;
+            if (tank)
+            {
+                w.cars.push_back(car({0, 0}));
+                w.cars[0].kind = 11;
+                w.controlledCar = 0;
+                launch = w.cars[0].body.halfH + .3;
+            }
+            else
+                w.inventory.give(WeaponId::bazooka);
+
+            const double range = weapon(WeaponId::bazooka)->range;
+            const auto sight = [&] { return tank ? w.gun_sight(0) : w.hand_sight(0, 0); };
+            const auto clear = sight();
+            check(clear && std::abs(clear->z - (range + launch)) < 1e-3,
+                  "rocket sight measures travel from launch");
+            w.staticBodies.push_back(box({0, launch * .5}, {2, .05}, 2, 4));
+            const auto blocked = sight();
+            check(blocked && std::abs(blocked->z - (launch * .5 - .05)) < 1e-3,
+                  "rocket sight detects a blocked muzzle");
+
+            const double wall = range + launch * .5;
+            w.staticBodies[0] = box({0, wall + .1}, {2, .1}, 2, 4);
+            const auto aimed = sight();
+            check(aimed && std::abs(aimed->z - wall) < 1e-3, "rocket sight marks a wall beyond the nominal range");
+            w.shoot(0);
+            advanceCombat(w, 3);
+            check(std::ranges::any_of(w.sounds, [](const auto &s) { return s.name == "explosion"; }),
+                  "the rocket reaches the wall marked by the sight");
         }
         w = empty();
         w.inventory.give(WeaponId::bazooka);

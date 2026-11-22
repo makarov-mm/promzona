@@ -172,6 +172,30 @@ void burningDrivers()
     check(away, "the driver of a burning car does not wait in traffic");
     check(top[deserted] < .5, "a burning car with nobody in it stays where it is");
 }
+
+void burningDriverLeavesContactRange()
+{
+    World w;
+    w.generate(20261105u, {}, CityLayout::districtRevision);
+    w.controlledCar = -1;
+    auto placePlayer = [&](Vec2 at)
+    {
+        w.player.p = at;
+        w.player.height = w.surface(at, 0) + .85;
+    };
+    placePlayer(w.cars[1].body.p + Vec2{0, 9});
+    w.cars[1].fireTime = .01;
+    for (int i = 0; i < 300; ++i)
+        w.step({}, 1. / 120);
+
+    const Vec2 before = w.cars[1].body.p;
+    check(!w.cars[1].distant && w.cars[1].fireTime > 0, "the burning driver starts in contact range");
+    placePlayer(before + Vec2{110.05, 0});
+    w.step({}, 1. / 120);
+    check(w.cars[1].distant && w.cars[1].fireTime > 0, "the burning driver leaves contact range");
+    check((w.cars[1].body.p - before).length() < 1, "a distant burning car keeps moving from its actual position");
+}
+
 void laneChecks(World &w)
 {
     w.cars.resize(2);
@@ -385,6 +409,7 @@ int main()
         check(maxError < w.layout.roadHalf(), "local car stays on carriageway");
         laneChecks(w);
         burningDrivers();
+        burningDriverLeavesContactRange();
         std::println("{} traffic/geometry checks passed", checks);
     }
     catch (const std::exception &e)
