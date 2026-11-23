@@ -46,6 +46,26 @@ class RayReach
                rel.length2() * squared_ - along * along > reach * reach * squared_;
     }
 };
+
+double rocket_muzzle(const World &world)
+{
+    return world.controlledCar >= 0 ? world.cars[world.controlledCar].body.halfH + .3 : .8;
+}
+
+double sight_reach(const World &world, const Weapon &weapon, Vec2 start, Vec2 dir, double y, double slope)
+{
+    const int owner = world.controlledCar;
+    if (weapon.id != WeaponId::bazooka)
+        return world.traceAttack(start, dir, y, slope, weapon.range, owner).distance;
+
+    // The launch checks the space ahead of the muzzle before the rocket starts its own travel.
+    const double muzzle = rocket_muzzle(world);
+    const auto launch = world.traceAttack(start, dir, y, slope, muzzle, owner);
+    if (launch.kind != HitKind::none)
+        return launch.distance;
+    return muzzle + world.traceAttack(start + dir * muzzle, dir, y + slope * muzzle, slope,
+                                     weapon.range, owner).distance;
+}
 } // namespace
 
 // Port of CityTraffic's slab ray tests; test all three axes, including entering a roof.
@@ -412,7 +432,7 @@ std::optional<Vec3> World::gun_sight(double heading) const
     const auto *w = weapon(c.kind == 11 ? WeaponId::bazooka : WeaponId::automatic);
     const Vec2 start = position(), dir = forward(heading);
     const double y = c.body.height + 1.45, slope = std::tan(clamp(c.turretPitch, -1.2, 1.2));
-    const double reach = traceAttack(start, dir, y, slope, w->range, controlledCar).distance;
+    const double reach = sight_reach(*this, *w, start, dir, y, slope);
     const Vec2 at = start + dir * reach;
     return Vec3{float(at.x), float(y + slope * reach), float(at.z)};
 }
@@ -431,7 +451,7 @@ std::optional<Vec3> World::hand_sight(double heading, double pitch) const
     const Vec2 start = position(), dir = forward(heading);
     const double y = player.height + .47,
                  slope = w->id == WeaponId::flamethrower ? 0. : std::tan(clamp(pitch, -1.2, 1.2));
-    const double reach = traceAttack(start, dir, y, slope, w->range, controlledCar).distance;
+    const double reach = sight_reach(*this, *w, start, dir, y, slope);
     const Vec2 at = start + dir * reach;
     return Vec3{float(at.x), float(y + slope * reach), float(at.z)};
 }
@@ -465,7 +485,7 @@ void World::shoot(double heading, double pitch)
     sounds.push_back({w ? std::string(w->sound) : "punch", start, .75});
     if (w && w->id == WeaponId::bazooka)
     {
-        double muzzle = controlledCar >= 0 ? cars[controlledCar].body.halfH + .3 : .8;
+        const double muzzle = rocket_muzzle(*this);
         auto hit = traceAttack(start, dir, y, slope, muzzle, controlledCar);
         if (hit.kind != HitKind::none)
         {
