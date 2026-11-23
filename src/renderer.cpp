@@ -544,14 +544,14 @@ struct Renderer::Impl
                 if (count)
                     Uniform3fv(location, count, values.data());
             };
-            Uniform1i(pair, data.lampIndex);
-            Uniform1i(blockers, data.blockerCount);
-            send(centres, data.blockers, &LightBlocker::centre, data.blockerCount);
-            send(sizes, data.blockers, &LightBlocker::halfSize, data.blockerCount);
-            send(axes, data.blockers, &LightBlocker::forward, data.blockerCount);
-            Uniform1i(covers, data.coverCount);
-            send(roofs, data.covers, &RainCover::centre, data.coverCount);
-            send(spans, data.covers, &RainCover::halfSize, data.coverCount);
+            Uniform1i(pair, data.lamp_index);
+            Uniform1i(blockers, data.blocker_count);
+            send(centres, data.blockers, &LightBlocker::centre, data.blocker_count);
+            send(sizes, data.blockers, &LightBlocker::half_size, data.blocker_count);
+            send(axes, data.blockers, &LightBlocker::forward, data.blocker_count);
+            Uniform1i(covers, data.cover_count);
+            send(roofs, data.covers, &RainCover::centre, data.cover_count);
+            send(spans, data.covers, &RainCover::half_size, data.cover_count);
         }
     } sceneStreet, effectStreet;
     FarShadowCache farShadowCache;

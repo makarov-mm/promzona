@@ -62,45 +62,17 @@ namespace Promzona
     public:
         static constexpr int ammo_limit = 9999;
         int ammo(WeaponId id) const;
-
-        bool owns(const WeaponId id) const
-        {
-            return weapon(id) && owned_[std::to_underlying(id)];
-        }
-
-        bool has_weapons() const
-        {
-            return std::ranges::any_of(owned_, [](const bool x) { return x; });
-        }
-
-        auto ownership() const
-        {
-            return owned_;
-        }
-
-        auto selection() const
-        {
-            return selected_;
-        }
-
+        bool owns(const WeaponId id) const;
+        bool has_weapons() const;
+        std::array<bool, 5> ownership() const;
+        std::optional<WeaponId> selection() const;
         bool give(WeaponId id, std::optional<int> amount = {});
         const Weapon *active() const;
         bool select(WeaponId id);
         bool consume(WeaponId id);
         void cycle(int direction);
-
-        void clear()
-        {
-            ammo_ = {};
-            owned_ = {};
-            selected_.reset();
-        }
-
-        auto capture() const
-        {
-            return ammo_;
-        }
-
+        void clear();
+        std::array<int, 5> capture() const;
         void restore(const std::array<int, 5> &values, const std::array<bool, 5> &owned);
     };
 
@@ -217,7 +189,7 @@ namespace Promzona
         void destroy();
     };
 
-    void step_vehicle(Car &car, Input input, double dt, double traction = 1);
+    void step_vehicle(Car &car, const Input &input, double dt, double traction = 1);
     // The pedals and the wheel under the driver of a burning car, who is out of his mind:
     // full throttle towards wherever he happens to turn. `time` is that of the world.
     Input panic_drive(Car &car, double time, double dt);

@@ -102,6 +102,26 @@ namespace Promzona
         return weapon(id) ? ammo_[std::to_underlying(id)] : 0;
     }
 
+    bool Inventory::owns(const WeaponId id) const
+    {
+        return weapon(id) && owned_[std::to_underlying(id)];
+    }
+
+    bool Inventory::has_weapons() const
+    {
+        return std::ranges::any_of(owned_, [](const bool x) { return x; });
+    }
+
+    std::array<bool, 5> Inventory::ownership() const
+    {
+        return owned_;
+    }
+
+    std::optional<WeaponId> Inventory::selection() const
+    {
+        return selected_;
+    }
+
     const Weapon *Inventory::active() const
     {
         if (selected_ && (*selected_ == WeaponId::none || ammo(*selected_) > 0))
@@ -160,16 +180,31 @@ namespace Promzona
                 break;
     }
 
+    void Inventory::clear()
+    {
+        ammo_ = {};
+        owned_ = {};
+        selected_.reset();
+    }
+
+    std::array<int, 5> Inventory::capture() const
+    {
+        return ammo_;
+    }
+
     void Inventory::restore(const std::array<int, 5> &values, const std::array<bool, 5> &owned)
     {
         if (values[0] != 0 || owned[0])
             throw std::invalid_argument("Ammo for fists");
-        for (auto v : values)
+
+        for (int v : values)
             if (v < 0 || v > ammo_limit)
                 throw std::invalid_argument("Invalid ammo");
+
         for (size_t i = 1; i < 5; i++)
             if (values[i] > 0 && !owned[i])
                 throw std::invalid_argument("Ammo without weapon");
+
         ammo_ = values;
         owned_ = owned;
         selected_.reset();
@@ -178,8 +213,11 @@ namespace Promzona
     Input Input::sanitized() const
     {
         return {
-            std::isfinite(throttle) ? clamp(throttle, -1., 1.) : 0,
-            std::isfinite(steering) ? clamp(steering, -1., 1.) : 0, brake, handbrake};
+            .throttle = std::isfinite(throttle) ? clamp(throttle, -1., 1.) : 0,
+            .steering = std::isfinite(steering) ? clamp(steering, -1., 1.) : 0,
+            .brake = brake,
+            .handbrake = handbrake
+        };
     }
 
     void Car::begin_righting()
@@ -197,14 +235,20 @@ namespace Promzona
     {
         if (recovering || (!destroyed && (kind == 9 || kind == 12)))
             return;
-        const auto f = forward(heading());
-        const double side = dot(change, Vec2{f.z, -f.x});
+
+        const Vec2 f = forward(heading());
+
+        const double side = dot(change, Vec2{
+            .x = f.z, 
+            .z = -f.x
+        });
+
         const double cap = destroyed ? 3. : 4.;
         roll_rate += clamp(side * (destroyed ? .16 : .20), -cap, cap);
         pitch_rate += clamp(dot(change, f) * (destroyed ? .09 : .11), -2., 2.);
     }
 
-    void Car::settle_attitude(double dt, bool player_driving)
+    void Car::settle_attitude(const double dt, const bool player_driving)
     {
         if (recovering)
         {
@@ -222,25 +266,32 @@ namespace Promzona
             }
             return;
         }
+
         if (roll == 0 && pitch == 0 && roll_rate == 0 && pitch_rate == 0)
             return;
+
         const bool supported = lift <= .04;
+
         if (supported)
         {
             roll_rate -= (destroyed ? 9. : 12.) * std::sin(2. * roll) * dt;
             pitch_rate -= (destroyed ? 12. * std::sin(2. * pitch) : 18. * std::sin(pitch)) * dt;
         }
+
         roll_rate *= std::exp(-dt * (supported ? (destroyed ? 2.8 : 2.1) : .16));
         pitch_rate *= std::exp(-dt * (supported ? (destroyed ? 2.8 : 2.2) : .18));
         roll = std::remainder(roll + roll_rate * dt, 2 * pi);
         pitch = std::remainder(pitch + pitch_rate * dt, 2 * pi);
+
         if (std::abs(roll) + std::abs(roll_rate) < .0001)
             roll = roll_rate = 0;
+
         if (std::abs(pitch) + std::abs(pitch_rate) < .0001)
             pitch = pitch_rate = 0;
-        const bool stuck = player_driving && !destroyed && !falling && fireTime <= 0 && lift < .12 &&
-                           body.v.length2() < .7 * .7 && std::cos(roll) * std::cos(pitch) < -.45;
+
+        const bool stuck = player_driving && !destroyed && !falling && fireTime <= 0 && lift < .12 && body.v.length2() < .7 * .7 && std::cos(roll) * std::cos(pitch) < -.45;
         overturned_time = stuck ? overturned_time + dt : 0.;
+
         if (overturned_time > 4.)
             begin_righting();
     }
@@ -258,19 +309,29 @@ namespace Promzona
 
     void step_wreck(Car &car, double dt)
     {
-        auto &b = car.body;
-        bool supported = car.wreckSupported || (car.lift <= .03 && car.verticalVelocity <= 0);
+        Body &b = car.body;
+        const bool supported = car.wreckSupported || (car.lift <= .03 && car.verticalVelocity <= 0);
+
         if (supported)
         {
             if (car.terrainActive && car.lift <= .03)
             {
-                double h = -b.angle, f = -9.81 * std::sin(car.terrainPitch), s = 9.81 * std::sin(car.terrainRoll);
-                b.v += Vec2{f * std::sin(h) + s * std::cos(h), f * std::cos(h) - s * std::sin(h)} * dt;
+                const double h = -b.angle;
+                const double s = 9.81 * std::sin(car.terrainRoll);
+                const double f = -9.81 * std::sin(car.terrainPitch);
+
+                b.v += Vec2{
+                    .x = f * std::sin(h) + s * std::cos(h), 
+                    .z = f * std::cos(h) - s * std::sin(h)
+                } * dt;
             }
+
             b.v *= std::max(0., 1 - 3.4 * dt / std::max(1e-9, b.v.length()));
         }
+
         b.v *= std::exp(-dt * (supported ? .16 : .12));
         b.w *= std::exp(-dt * (supported ? 2.4 : .25));
+
         if (b.v.length2() > .0001 || std::abs(b.w) > .02)
             b.wake();
     }
@@ -280,13 +341,13 @@ namespace Promzona
     // another; a car that this has driven into something backs off and goes again. Each car
     // has its own run of ways, found from its number and the time: nothing is kept for it
     // between steps, and nothing is added to a saved game.
-    Input panic_drive(Car &car, double time, double dt)
+    Input panic_drive(Car &car, const double time, const double dt)
     {
         constexpr double dashSeconds = 3.2;
+
         // Cars do not all change their minds at the same moment.
         const double dash = std::floor(time / dashSeconds + car.id % 16 / 16.);
-        std::uint32_t bits =
-            car.id * 0x9E3779B9u + static_cast<std::uint32_t>(static_cast<std::int64_t>(dash)) * 0x85EBCA6Bu;
+        std::uint32_t bits = car.id * 0x9E3779B9u + static_cast<std::uint32_t>(static_cast<std::int64_t>(dash)) * 0x85EBCA6Bu;
         bits = (bits ^ (bits >> 15)) * 0x2C1B3C6Du;
         bits = (bits ^ (bits >> 12)) * 0x297A2D39u;
         bits ^= bits >> 15;
@@ -297,7 +358,13 @@ namespace Promzona
         if (car.reverse_for > 0)
         {
             car.reverse_for -= dt;
-            return {-1, -steering, false, false};
+
+            return {
+                .throttle = -1, 
+                .steering = -steering, 
+                .brake = false, 
+                .handbrake = false
+            };
         }
 
         // Standing against something with the pedal down.
@@ -309,44 +376,62 @@ namespace Promzona
             car.reverse_for = .8;
         }
 
-        return {1, steering, false, false};
+        return {
+            .throttle = 1, 
+            .steering = steering, 
+            .brake = false, 
+            .handbrake = false
+        };
     }
 
-    void step_vehicle(Car &car, Input raw, double dt, double traction)
+    void step_vehicle(Car &car, const Input &raw, double dt, double traction)
     {
         if (!(dt > 0 && std::isfinite(dt)))
             throw std::invalid_argument("Invalid physics timestep");
-        auto input = raw.sanitized();
-        auto &b = car.body;
+
+        const auto input = raw.sanitized();
+        Body &b = car.body;
+
         if (car.falling)
             return;
+
         if (car.destroyed)
         {
             step_wreck(car, dt);
             return;
         }
+
         if (car.recovering)
         {
             b.v = {};
             b.w = 0;
             return;
         }
+
         if (!car.grounded())
         {
             b.v *= std::exp(-.12 * dt);
             b.w *= std::exp(-.5 * dt);
             return;
         }
-        double heading = -b.angle, s = std::sin(heading), c = std::cos(heading);
+
+        const double heading = -b.angle;
+        const double s = std::sin(heading);
+        const double c = std::cos(heading);
+
         // Taken before the slope pulls: on a steep street one step of that pull is more than a
         // standing car may have, and the car slid sideways down the camber for good.
         const bool standing = b.v.length2() < .0144 && std::abs(b.w) < .05;
+
         if (car.terrainActive)
             b.v -= car.terrainGradient * (9.81 / (1 + car.terrainGradient.length2()) * dt);
-        double speed = dot(b.v, {s, c}), steerLimit = .68 / (1 + std::pow(std::abs(speed) / 22, 2));
-        car.steering += clamp(input.steering * steerLimit - car.steering, -1.8 * dt, 1.8 * dt);
+
+        const double speed = dot(b.v, {.x = s, .z = c});
+        const double steer_limit = .68 / (1 + std::pow(std::abs(speed) / 22, 2));
+        car.steering += clamp(input.steering * steer_limit - car.steering, -1.8 * dt, 1.8 * dt);
         bool braking = input.brake || input.throttle * speed < -.35;
         car.braking = braking || input.handbrake;
+
         // Static friction: a braked car at rest does not creep across a slope, and nobody who
         // leans on it pushes it away.
         if (car.braking && standing)
@@ -355,7 +440,9 @@ namespace Promzona
             b.w = 0;
             return;
         }
+
         double engine = 8200;
+
         switch (car.kind)
         {
         case 11:
@@ -388,6 +475,7 @@ namespace Promzona
             engine = 18000;
             break;
         }
+
         // A lorry and a bus have a low gear for hills, as the trolley has its reserve of torque.
         // Without it the pull of a street that rises one in four was more than their engines
         // gave: near the player they stood at the foot of it, and the traffic behind them.
@@ -398,28 +486,34 @@ namespace Promzona
             const double available = clamp(engine * 9 / std::max(1., std::abs(speed)), engine, engine * 2.5);
             engine = std::min(available, engine + car.mass * 9.81 * uphill);
         }
-        double maximum = car.kind == 11 ? 14 : (car.kind == 2 || car.kind == 5 || car.kind == 10 ? 19 : 27),
-               pedal = braking || input.handbrake ? 0 : input.throttle;
-        double force = pedal * engine * clamp(1 - std::abs(speed) / (pedal < 0 ? 7 : maximum), 0., 1.),
-               drag = .018 * car.mass * 9.81 + .43 * speed * speed;
-        double rolling = std::copysign(std::min(std::abs(speed) * car.mass / dt, drag), speed),
-               longitudinal = (force - rolling) * dt * .5;
-        double rearSlip = input.handbrake ? clamp((std::abs(speed) - 5) / 10, 0., 1.) *
-                                                std::min(1., std::abs(car.steering) / steerLimit)
-                                          : 0;
-        double frontShare = input.handbrake ? .58 : .5,
-               surfaceGrip =
-                   .88 * 9.81 * std::cos(car.terrainPitch) * std::cos(car.terrainRoll) * clamp(traction, .5, 1.);
+
+        const double maximum = car.kind == 11 ? 14 : (car.kind == 2 || car.kind == 5 || car.kind == 10 ? 19 : 27);
+        const double pedal = braking || input.handbrake ? 0 : input.throttle;
+        const double force = pedal * engine * clamp(1 - std::abs(speed) / (pedal < 0 ? 7 : maximum), 0., 1.);
+        const double drag = .018 * car.mass * 9.81 + .43 * speed * speed;
+        const double rolling = std::copysign(std::min(std::abs(speed) * car.mass / dt, drag), speed);
+        const double longitudinal = (force - rolling) * dt * .5;
+        const double rearSlip = input.handbrake ? clamp((std::abs(speed) - 5) / 10, 0., 1.) * std::min(1., std::abs(car.steering) / steer_limit) : 0;
+        const double frontShare = input.handbrake ? .58 : .5;
+        const double surfaceGrip = .88 * 9.81 * std::cos(car.terrainPitch) * std::cos(car.terrainRoll) * clamp(traction, .5, 1.);
+
         b.wake();
+
         for (int axle = -1; axle <= 1; axle += 2)
         {
-            double rx = s * car.wheelbase * .5 * axle, ry = c * car.wheelbase * .5 * axle,
-                   wheel = heading + (axle > 0 ? car.steering : 0), fx = std::sin(wheel), fy = std::cos(wheel),
-                   ly = -fx;
+            const double rx = s * car.wheelbase * .5 * axle;
+            const double ry = c * car.wheelbase * .5 * axle;
+            const double wheel = heading + (axle > 0 ? car.steering : 0);
+            const double fx = std::sin(wheel);
+            const double fy = std::cos(wheel);
+            const double ly = -fx;
+
             double vx = b.v.x - b.w * ry, vy = b.v.z + b.w * rx, cr = rx * ly - ry * fy,
                    effective = b.invMass + cr * cr * b.invI, lateralRate = axle < 0 ? 18 - 8 * rearSlip : 18;
+
             double lateral = -(vx * fy + vy * ly) * (1 - std::exp(-dt * lateralRate)) / effective,
                    load = car.mass * (axle > 0 ? frontShare : 1 - frontShare), drive = longitudinal;
+
             if (braking || input.handbrake)
             {
                 double wheelSpeed = vx * fx + vy * fy, lever = rx * fy - ry * fx,
@@ -427,15 +521,27 @@ namespace Promzona
                        limit = load * (input.handbrake ? 9.5 : 7.8) * dt;
                 drive = clamp(stop, -limit, limit);
             }
+
             double grip = load * surfaceGrip * dt * (axle < 0 ? 1 - .12 * rearSlip : 1),
                    impulse = std::hypot(drive, lateral);
+
             if (impulse > grip)
             {
                 drive *= grip / impulse;
                 lateral *= grip / impulse;
             }
-            b.impulse({fx * drive + fy * lateral, fy * drive + ly * lateral}, {rx, ry});
+
+            b.impulse(
+                Vec2{
+                    .x = fx * drive + fy * lateral,
+                    .z = fy * drive + ly * lateral
+                },
+                Vec2{
+                    .x = rx,
+                    .z = ry
+                });
         }
+
         if (input.handbrake)
         {
             double limit = surfaceGrip / std::max(5., std::abs(speed)),
@@ -443,6 +549,7 @@ namespace Promzona
                    correction = (target - b.w) * (1 - std::exp(-7 * dt)), maxC = surfaceGrip * dt / car.wheelbase;
             b.w += clamp(correction, -maxC, maxC);
         }
+
         b.w *= std::exp(-.12 * dt);
     }
 }
